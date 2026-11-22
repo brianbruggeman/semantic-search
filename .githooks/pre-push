@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Pre-push gate: the cheap half of scripts/gate.sh. Bypass with --no-verify only when
+# you have just run the full gate by hand.
+set -uo pipefail
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+exec "$root/scripts/gate.sh" --fast
