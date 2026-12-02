@@ -282,3 +282,41 @@ fn a_line_past_a_blank_gap_after_code_still_fails_as_outside() {
 
     assert!(!out.status.success(), "a blank line after a body must not leak into the next symbol");
 }
+
+
+#[test]
+fn numeric_section_reads_plain_text_without_structure() {
+    let dir = tree();
+    let out = stdout(&["section", "data.log", "--lines", "5-7"], dir.path());
+    assert_eq!(out, "data.log:5-7\n5: row 5\n6: row 6\n7: row 7\n");
+    let out = stdout(&["section", "data.log", "--lines", "30-30", "--context", "2"], dir.path());
+    assert_eq!(out, "data.log:30-30\n28: row 28\n29: row 29\n30: row 30\n");
+}
+
+#[test]
+fn numeric_section_rejects_invalid_conflicting_and_out_of_file_ranges() {
+    let dir = tree();
+    for args in [
+        vec!["section", "data.log", "--lines", "0-1"],
+        vec!["section", "data.log", "--lines", "5-4"],
+        vec!["section", "data.log", "--lines", "5"],
+        vec!["section", "data.log", "--lines", "25-31"],
+        vec!["section", "data.log", "--lines", "1-2", "--line", "1"],
+        vec!["section", "data.log", "name", "--lines", "1-2"],
+    ] {
+        let out = ss(&args, dir.path());
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+    }
+}
+
+#[test]
+fn numeric_section_keeps_even_one_long_line_within_budget() {
+    let dir = tree();
+    fs::write(dir.path().join("data.log"), format!("{}\nend", "é".repeat(10000))).expect("write");
+    let out = stdout(&["section", "data.log", "--lines", "1-2", "--budget", "20"], dir.path());
+    assert!(out.len() <= 80, "{out}");
+    assert!(out.contains("resume at line 1"), "{out}");
+    let out = stdout(&["section", "data.log", "--lines", "2-2", "--budget", "5"], dir.path());
+    assert_eq!(out, "data.log:2-2\n2: end\n");
+}

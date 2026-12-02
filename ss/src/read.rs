@@ -11,6 +11,7 @@ mod docs;
 
 use std::fmt::Write as _;
 use std::path::Path;
+use std::str::FromStr;
 
 use thiserror::Error;
 
@@ -35,6 +36,8 @@ pub enum ReadError {
     Ambiguous { path: String, query: String, count: usize, close: String },
     #[error("line {line} is outside every heading and symbol of {path}")]
     LineOutside { path: String, line: usize },
+    #[error("line range {start}-{end} is outside {path}, which has {total} lines")]
+    RangeOutside { path: String, start: usize, end: usize, total: usize },
 }
 
 /// One heading or symbol: a `start-end` line range (1-based, inclusive) and the text that names it.
@@ -54,6 +57,34 @@ pub struct Entry {
 pub enum Target<'a> {
     Name(&'a str),
     Line(usize),
+}
+
+/// A one-based inclusive range of file lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineRange {
+    start: usize,
+    end: usize,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+#[error("expected a 1-based inclusive range START-END with START <= END")]
+pub struct InvalidLineRange;
+
+impl FromStr for LineRange {
+    type Err = InvalidLineRange;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let (start, end) = text.split_once('-').ok_or(InvalidLineRange)?;
+        if !start.bytes().chain(end.bytes()).all(|byte| byte.is_ascii_digit()) {
+            return Err(InvalidLineRange);
+        }
+        let start = start.parse::<usize>().map_err(|_| InvalidLineRange)?;
+        let end = end.parse::<usize>().map_err(|_| InvalidLineRange)?;
+        if start == 0 || start > end {
+            return Err(InvalidLineRange);
+        }
+        Ok(Self { start, end })
+    }
 }
 
 fn io_error(path: &Path, error: &std::io::Error) -> ReadError {
@@ -88,6 +119,46 @@ pub fn section_file(
 ) -> Result<String, ReadError> {
     let text = std::fs::read_to_string(path).map_err(|error| io_error(path, &error))?;
     section(&path.display().to_string(), &text, target, budget, context)
+}
+
+/// Read a numeric range without parsing headings or source symbols. Context
+/// clips at file edges and output uses no more than four bytes per budget token.
+///
+/// # Errors
+/// Fails if the file is unreadable as UTF-8 or the range extends past its last line.
+pub fn section_lines_file(path: &Path, range: LineRange, budget: usize, context: usize) -> Result<String, ReadError> {
+    let text = std::fs::read_to_string(path).map_err(|error| io_error(path, &error))?;
+    let total = text.lines().count();
+    let LineRange { start, end } = range;
+    if end > total {
+        return Err(ReadError::RangeOutside { path: path.display().to_string(), start, end, total });
+    }
+    let first = start.saturating_sub(context).max(1);
+    let last = end.saturating_add(context).min(total);
+    let limit = budget.saturating_mul(4);
+    let mut out = format!("{}:{start}-{end}\n", path.display());
+    out.truncate(out.floor_char_boundary(limit));
+    let footer_room = format!("cut: resume at line {last}; raise --budget\n").len();
+    let mut resume = None;
+    for (offset, line) in text.lines().skip(first - 1).take(last - first + 1).enumerate() {
+        let number = first + offset;
+        let prefix = format!("{number}: ");
+        let remaining = limit - out.len();
+        if remaining >= footer_room {
+            resume = Some((out.len(), number));
+        }
+        if prefix.len() + line.len() + 1 > remaining {
+            let (offset, number) = resume.unwrap_or((out.len(), number));
+            out.truncate(offset);
+            let footer = format!("cut: resume at line {number}; raise --budget\n");
+            out.push_str(&footer[..footer.floor_char_boundary(limit - offset)]);
+            break;
+        }
+        out.push_str(&prefix);
+        out.push_str(line);
+        out.push('\n');
+    }
+    Ok(out)
 }
 
 #[must_use]

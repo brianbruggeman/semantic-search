@@ -9,7 +9,7 @@ use ss::exact::plain::{Context, files_of, globs, pattern_source, scan_rows};
 use ss::find::{FIND_BUDGET, Shape, classify, find, render_json as find_json, render_text as find_text};
 use ss::map::{MAP_BUDGET, map_dir, map_json, map_text};
 use ss::history::{Source, View, render as render_history};
-use ss::read::{OUTLINE_BUDGET, SECTION_BUDGET, Target, outline_file, section_file};
+use ss::read::{OUTLINE_BUDGET, SECTION_BUDGET, LineRange, Target, outline_file, section_file, section_lines_file};
 use ss::render::{
     COMPACT_BUDGET, Compact, Layout, Mode, compact_text, exact_reply, facets, findings_json,
     findings_text, graph_json, graph_text, lines_text,
@@ -174,15 +174,18 @@ enum Command {
         #[arg(long)]
         depth: Option<usize>,
     },
-    /// One heading's section or one symbol's body of a file, with line numbers, within a token budget; no daemon
+    /// Read a heading, symbol, or inclusive line range with line numbers; no daemon
     Section {
         file: PathBuf,
         /// Heading or symbol name: case-insensitive, exact match first, then substring
-        #[arg(required_unless_present = "line")]
+        #[arg(required_unless_present_any = ["line", "lines"])]
         name: Option<String>,
         /// Pick the innermost section or symbol containing this line instead of a name
         #[arg(long, conflicts_with = "name")]
         line: Option<usize>,
+        /// Read lines START-END, inclusive and numbered from 1
+        #[arg(long, conflicts_with_all = ["name", "line"], value_name = "START-END")]
+        lines: Option<LineRange>,
         /// Cap the reply at about this many tokens (chars / 4); default 1200
         #[arg(long)]
         budget: Option<usize>,
@@ -317,9 +320,14 @@ async fn main() -> ExitCode {
         Some(Command::Map { dir, budget, depth, json }) => {
             return run_map(dir.as_deref().unwrap_or(Path::new(".")), budget.unwrap_or(MAP_BUDGET), *depth, *json);
         }
-        Some(Command::Section { file, name, line, budget, context }) => {
-            let target = line.map_or_else(|| Target::Name(name.as_deref().unwrap_or("")), Target::Line);
-            let reply = section_file(file, target, budget.unwrap_or(SECTION_BUDGET), *context);
+        Some(Command::Section { file, name, line, lines, budget, context }) => {
+            let budget = budget.unwrap_or(SECTION_BUDGET);
+            let reply = if let Some(range) = lines {
+                section_lines_file(file, *range, budget, *context)
+            } else {
+                let target = line.map_or_else(|| Target::Name(name.as_deref().unwrap_or("")), Target::Line);
+                section_file(file, target, budget, *context)
+            };
             return print_read(reply);
         }
         _ => {}
