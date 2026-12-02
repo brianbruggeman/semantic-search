@@ -320,3 +320,78 @@ fn numeric_section_keeps_even_one_long_line_within_budget() {
     let out = stdout(&["section", "data.log", "--lines", "2-2", "--budget", "5"], dir.path());
     assert_eq!(out, "data.log:2-2\n2: end\n");
 }
+
+
+#[test]
+fn ls_keeps_empty_directories_without_recursing() {
+    let dir = tree();
+    fs::create_dir(dir.path().join("empty")).expect("mkdir");
+    fs::create_dir(dir.path().join("src")).expect("mkdir");
+    fs::write(dir.path().join("src").join("nested.rs"), "nested").expect("write");
+    let out = stdout(&["ls"], dir.path());
+    assert!(out.lines().any(|line| line == "empty/"));
+    assert!(out.lines().any(|line| line == "src/"));
+    assert!(!out.contains("nested.rs"));
+    assert!(out.lines().is_sorted());
+    assert!(stdout(&["ls", "--budget", "8"], dir.path()).len() <= 32);
+}
+
+#[test]
+fn find_name_matches_basenames_and_returns_sorted_relative_paths() {
+    let dir = tree();
+    fs::create_dir(dir.path().join("src")).expect("mkdir");
+    fs::write(dir.path().join("src").join("nested.rs"), "nested").expect("write");
+    fs::write(dir.path().join(".gitignore"), "ignored.rs").expect("write");
+    fs::write(dir.path().join("ignored.rs"), "excluded").expect("write");
+    let out = stdout(&["find", "--name", "*.rs", "--path", "."], dir.path());
+    assert_eq!(out, "counter.rs\nsrc/nested.rs\n");
+    let out = ss(&["find", "--name", "["], dir.path());
+    assert_eq!(out.status.code(), Some(2));
+    let out = ss(&["find", "--name", "*.not-found"], dir.path());
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stdout, b"");
+}
+
+
+#[cfg(unix)]
+#[test]
+fn phrase_find_uses_lexical_results_when_running_daemon_stalls() {
+    use std::io::Read;
+    use std::time::{Duration, Instant};
+
+    let dir = tree();
+    fs::write(dir.path().join("search.txt"), "Find phrase evidence for cobalt needles.").expect("write");
+    let home = tempfile::tempdir().expect("socket dir");
+    let socket = std::os::unix::net::UnixListener::bind(home.path().join("ssd.sock")).expect("bind daemon fixture");
+    socket.set_nonblocking(true).expect("nonblocking accept");
+    let daemon = std::thread::spawn(move || {
+        let started = Instant::now();
+        let mut conn = loop {
+            match socket.accept() {
+                Ok((conn, _)) => break conn,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && started.elapsed() < Duration::from_secs(5) => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("accept: {error}"),
+            }
+        };
+        conn.set_nonblocking(false).expect("blocking exchange");
+        conn.set_read_timeout(Some(Duration::from_secs(5))).expect("timeout");
+        let mut sent = Vec::new();
+        conn.read_to_end(&mut sent).expect("client closes rather than waiting forever");
+        assert_ne!(sent, b"");
+    });
+    let start = Instant::now();
+    let out = Command::new(env!("CARGO_BIN_EXE_ss"))
+        .args(["find", "where are cobalt needles"])
+        .current_dir(dir.path())
+        .env("SS_HOME", home.path())
+        .output()
+        .expect("spawn");
+    daemon.join().expect("daemon fixture");
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8(out.stdout).expect("utf8");
+    assert!(stdout.contains("search.txt"), "{stdout}");
+    assert!(stdout.contains("semantic skipped: no daemon reply"), "{stdout}");
+}

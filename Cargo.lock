@@ -4426,6 +4426,7 @@ dependencies = [
  "fastembed",
  "flume",
  "futures",
+ "globset",
  "ignore",
  "libc",
  "notify",

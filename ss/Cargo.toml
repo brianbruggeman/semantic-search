@@ -13,6 +13,7 @@ dirs = "7.0.0"
 fastembed = "7.5.0"
 flume = { version = "0.12.0", default-features = false }
 futures = "0.3.34"
+globset = "0.4.21"
 ignore = "0.4.34"
 notify = "8.2.1"
 protobuf = "3.7.2"

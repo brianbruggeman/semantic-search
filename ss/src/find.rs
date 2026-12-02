@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use serde_json::json;
 use thiserror::Error;
@@ -120,13 +120,26 @@ fn has_meta(query: &str) -> bool {
     query.chars().any(|letter| "\\.*+?()[]{}|^$".contains(letter))
 }
 
+fn confined_file(root: &Path, canonical_root: &Path, path: &Path) -> Option<PathBuf> {
+    let relative = if path.is_absolute() {
+        path.strip_prefix(root).or_else(|_| path.strip_prefix(canonical_root)).ok()?
+    } else {
+        path
+    };
+    if relative.components().any(|component| !matches!(component, Component::Normal(_) | Component::CurDir)) {
+        return None;
+    }
+    let candidate = canonical_root.join(relative);
+    let canonical = candidate.canonicalize().ok()?;
+    (canonical == candidate && canonical.is_file()).then_some(canonical)
+}
+
 fn path_target(root: &Path, query: &str) -> Option<std::path::PathBuf> {
     let known = query.rsplit_once('.').is_some_and(|(_, ext)| EXTENSIONS.contains(&ext));
     if query.contains(char::is_whitespace) || !(query.contains('/') || known) {
         return None;
     }
-    let candidate = root.join(query);
-    candidate.is_file().then_some(candidate)
+    confined_file(root, &root.canonicalize().ok()?, Path::new(query))
 }
 
 /// The rule that applies to `query` under `root`; the first match wins: path, identifier, regex, phrase.
@@ -295,10 +308,13 @@ fn fuse(root: &Path, cands: Vec<Cand>, semantic: &[(String, usize, usize)]) -> V
         table.insert(cand.path.clone(), cand);
     }
     let mut files: Vec<(String, usize, usize)> = Vec::new();
-    for (path, start, end) in semantic {
-        let rel = relative(root, path);
-        if !files.iter().any(|seen| seen.0 == rel) {
-            files.push((rel, *start, *end));
+    if let Ok(canonical_root) = root.canonicalize() {
+        for (path, start, end) in semantic {
+            let Some(file) = confined_file(root, &canonical_root, Path::new(path)) else { continue };
+            let rel = relative(&canonical_root, &file.to_string_lossy());
+            if !files.iter().any(|seen| seen.0 == rel) {
+                files.push((rel, *start, *end));
+            }
         }
     }
     for (rank, (rel, start, end)) in files.into_iter().enumerate() {
@@ -326,8 +342,11 @@ fn purpose_of(path: &Path) -> String {
 fn finish(root: &Path, shape: Shape, query: &str, cands: Vec<Cand>) -> Found {
     let (files, matches) = (cands.len(), cands.iter().map(|cand| cand.total).sum());
     let beyond = cands.len().saturating_sub(MAX_FILES);
+    let canonical_root = root.canonicalize().ok();
     let hits = cands.into_iter().take(MAX_FILES).map(|cand| {
-        let purpose = purpose_of(&root.join(&cand.path));
+        let purpose = canonical_root.as_deref()
+            .and_then(|canonical| confined_file(root, canonical, Path::new(&cand.path)))
+            .map_or_else(|| "-".to_owned(), |file| purpose_of(&file));
         let range = cand.range.unwrap_or((1, 1));
         FileHit { path: cand.path, range, purpose, lines: cand.lines, tags: cand.tags }
     });
@@ -359,7 +378,11 @@ pub fn find(root: &Path, query: &str, semantic: &[(String, usize, usize)]) -> Re
 
 fn path_found(root: &Path, query: &str) -> Result<Found, FindError> {
     let mut found = finish(root, Shape::Path, query, Vec::new());
-    found.body = Some(outline_file(&root.join(query), crate::read::OUTLINE_BUDGET, None)?);
+    let path = path_target(root, query).ok_or_else(|| crate::read::ReadError::Io {
+        path: query.to_owned(),
+        message: "not a regular file under the search root".to_owned(),
+    }).map_err(FindError::Read)?;
+    found.body = Some(outline_file(&path, crate::read::OUTLINE_BUDGET, None)?);
     Ok(found)
 }
 
@@ -466,3 +489,34 @@ pub fn render_json(found: &Found) -> String {
 
 #[cfg(test)]
 mod tests;
+
+
+#[cfg(all(test, unix))]
+mod confinement_tests {
+    use super::*;
+
+    #[test]
+    fn daemon_candidates_cannot_escape_the_requested_root() {
+        let fixture = tempfile::tempdir().expect("fixture");
+        let root = fixture.path().join("root");
+        std::fs::create_dir(&root).expect("root");
+        let valid = root.join("local.txt");
+        let outside = fixture.path().join("outside.txt");
+        std::fs::write(&valid, "# An in-root purpose").expect("in-root file");
+        std::fs::write(&outside, "# private purpose outside root").expect("outside file");
+        std::os::unix::fs::symlink(&outside, root.join("linked.txt")).expect("symlink");
+        let candidates = [
+            ("../outside.txt".to_owned(), 1, 1),
+            (outside.to_string_lossy().into_owned(), 1, 1),
+            ("linked.txt".to_owned(), 1, 1),
+            (valid.to_string_lossy().into_owned(), 1, 1),
+        ];
+
+        let found = find(&root, "how to select cobalt", &candidates).expect("search");
+        assert_eq!(found.hits.len(), 1);
+        assert_eq!(found.hits[0].path, "local.txt");
+        assert_eq!(found.hits[0].purpose, "An in-root purpose");
+        assert_ne!(classify(&root, "../outside.txt"), Shape::Path);
+        assert_ne!(classify(&root, "linked.txt"), Shape::Path);
+    }
+}

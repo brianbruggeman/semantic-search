@@ -1,6 +1,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
 use ss::client::Client;
@@ -17,11 +18,13 @@ use ss::render::{
 use ss::scip::{REFS_BUDGET, scip_graph, find_defs, load_file, render_calls, render_defs, render_refs};
 use ss::settings::Settings;
 use ss::store::Store;
+use ss::walk::{PATHS_BUDGET, PathListError, find_names, list_directory, path_list_text};
 use ss_proto::{Hit, Request, Response};
 
 const EXIT_HITS: u8 = 0;
 const EXIT_NONE: u8 = 1;
 const EXIT_ERROR: u8 = 2;
+const OPTIONAL_SEMANTIC_WAIT: Duration = Duration::from_secs(1);
 
 /// What `ss -h` prints; `ss --help` keeps clap's full text.
 const BRIEF_HELP: &str = "\
@@ -152,17 +155,28 @@ enum Command {
     /// One call that classifies the query (path, identifier, regex, phrase) and returns at most 5 files with a next step
     Find {
         /// The query; words are joined by spaces
-        #[arg(required = true)]
+        #[arg(required_unless_present = "name")]
         query: Vec<String>,
+        /// Find regular files by a glob on their basename, without a daemon
+        #[arg(long, conflicts_with = "query", value_name = "PATTERN")]
+        name: Option<String>,
         /// Cap the reply at about this many tokens (chars / 4); default 500
         #[arg(long)]
         budget: Option<usize>,
         /// Print the reply as JSON
-        #[arg(long)]
+        #[arg(long, conflicts_with = "name")]
         json: bool,
         /// Directory to search under (default: the current directory)
         #[arg(long)]
         path: Option<PathBuf>,
+    },
+    /// List the immediate entries of a directory, without a daemon
+    Ls {
+        /// Directory to list (default: the current directory)
+        dir: Option<PathBuf>,
+        /// Cap the reply at about this many tokens (chars / 4); default 500
+        #[arg(long)]
+        budget: Option<usize>,
     },
     /// Headings (docs) or symbols (source) of a file with `start-end` line ranges, within a token budget; no daemon
     Outline {
@@ -313,7 +327,15 @@ async fn main() -> ExitCode {
             let source = Source::Diff { revs: revs.clone(), staged: *staged };
             return run_history(&source, args);
         }
-        Some(Command::Find { query, budget, json, path }) => return run_find(query, *budget, *json, path.as_deref()).await,
+        Some(Command::Find { query, name, budget, json, path }) => {
+            if let Some(name) = name {
+                return print_paths(find_names(path.as_deref().unwrap_or(Path::new(".")), name), *budget);
+            }
+            return run_find(query, *budget, *json, path.as_deref()).await;
+        }
+        Some(Command::Ls { dir, budget }) => {
+            return print_paths(list_directory(dir.as_deref().unwrap_or(Path::new("."))), *budget);
+        }
         Some(Command::Outline { file, budget, depth }) => {
             return print_read(outline_file(file, budget.unwrap_or(OUTLINE_BUDGET), *depth));
         }
@@ -350,7 +372,7 @@ async fn main() -> ExitCode {
         Err(error) => return fail(&format!("bad SS_* configuration: {error}")),
     };
     let outcome = match cli.command {
-        Some(Command::Show { .. } | Command::Diff { .. } | Command::Find { .. } | Command::Outline { .. } | Command::Map { .. } | Command::Section { .. } | Command::Scip { .. } | Command::Def { .. } | Command::Refs { .. }) => {
+        Some(Command::Show { .. } | Command::Diff { .. } | Command::Find { .. } | Command::Ls { .. } | Command::Outline { .. } | Command::Map { .. } | Command::Section { .. } | Command::Scip { .. } | Command::Def { .. } | Command::Refs { .. }) => {
             unreachable_history()
         }
         Some(Command::Index { path }) => run_index(&client, &path).await,
@@ -436,7 +458,7 @@ async fn find_outcome(query: &str, budget: Option<usize>, json: bool, path: Opti
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
     if phrase && semantic.is_none() {
-        found.notes.push("semantic skipped: no daemon running".to_owned());
+        found.notes.push("semantic skipped: no daemon reply".to_owned());
     }
     if let Some(ident) = found.ident.clone() {
         found.graph = scip_graph_text(&ident, Some(&root));
@@ -453,7 +475,8 @@ async fn find_outcome(query: &str, budget: Option<usize>, json: bool, path: Opti
 async fn semantic_files(root: &Path, query: &str) -> Option<Vec<(String, usize, usize)>> {
     let client = Client::new(Settings::load().ok()?);
     let request = Request::Search { query: query.to_owned(), path: root.to_string_lossy().into_owned(), limit: 20 };
-    match client.send_if_running(request).await.ok()?? {
+    let reply = tokio::time::timeout(OPTIONAL_SEMANTIC_WAIT, client.send_if_running(request)).await.ok()?.ok()??;
+    match reply {
         Response::Hits { hits } => Some(hits.into_iter().map(|hit| (hit.path, hit.start_line as usize, hit.end_line as usize)).collect()),
         _ => None,
     }
@@ -488,6 +511,16 @@ fn run_map(dir: &Path, budget: usize, depth: Option<usize>, json: bool) -> ExitC
         print!("{}", map_text(&map));
     }
     exit_for(map.total > 0)
+}
+
+fn print_paths(reply: Result<Vec<String>, PathListError>, budget: Option<usize>) -> ExitCode {
+    match reply {
+        Ok(paths) => {
+            print!("{}", path_list_text(&paths, budget.unwrap_or(PATHS_BUDGET)));
+            exit_for(!paths.is_empty())
+        }
+        Err(error) => fail(&error.to_string()),
+    }
 }
 
 fn print_read(reply: Result<String, ss::read::ReadError>) -> ExitCode {
