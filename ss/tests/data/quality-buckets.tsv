@@ -1,0 +1,4 @@
+# bucket	corpus directory	labeled questions (paths relative to this file)
+chat	buckets/chat/corpus	buckets/chat/queries.tsv
+obsidian	buckets/obsidian/corpus	buckets/obsidian/queries.tsv
+code	corpus	queries.tsv

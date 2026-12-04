@@ -1,7 +1,8 @@
 """rg versus ss on the frozen corpus; definitions are in ai_docs/design.md ("rg baseline versus ss").
 
   rg_baseline.py metrics <chunks.tsv> <cpu256.1.run.json>      quality tables, wins and losses
-  rg_baseline.py quality [<corpus> <queries.tsv>]              run the installed ss on labeled questions at depth 8
+  rg_baseline.py quality [--bucket NAME] [--manifest PATH]     score the configured corpora independently at depth 8
+  rg_baseline.py quality <corpus> <queries.tsv>                score one local dataset
   rg_baseline.py rgtime  <tree> [repeats]                      rg wall time per query (median) over a tree
   rg_baseline.py count   <tree>                                files and MB rg would search
   rg_baseline.py clihits <hits.json>                           ss CLI top-50 hybrid hits: chunk and exact file-level metrics
@@ -11,6 +12,7 @@
 <chunks.tsv> is the stdout of `embed_eval chunks` (id<TAB>tokens<TAB>first line).
 """
 
+import argparse
 import json
 import os
 import re
@@ -430,10 +432,43 @@ def cmd_quality(tree, labels):
             print(f"Miss at 8: {q['text']} -> {q['gold']}")
 
 
+def quality_cli(argv):
+    parser = argparse.ArgumentParser(description="Evaluate labeled passage retrieval per data source.")
+    parser.add_argument("--bucket", help="run only this bucket from the manifest")
+    parser.add_argument("--manifest", type=Path, help="TSV with bucket, corpus directory, and labels path")
+    parser.add_argument("dataset", nargs="*", metavar="PATH", help="alternatively supply a corpus directory and a labels file")
+    args = parser.parse_args(argv)
+    if args.dataset:
+        if len(args.dataset) != 2 or args.bucket or args.manifest:
+            parser.error("use CORPUS LABELS together, or select a manifest and bucket")
+        cmd_quality(*args.dataset)
+        return
+
+    manifest = args.manifest or Path(HERE, "quality-buckets.tsv")
+    datasets = []
+    for number, line in enumerate(manifest.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        if len(fields) != 3 or not all(fields):
+            parser.error(f"{manifest}:{number}: expected bucket, corpus directory, and labels path")
+        name, corpus, labels = fields
+        datasets.append((name, manifest.parent / corpus, manifest.parent / labels))
+    if not datasets:
+        parser.error(f"no datasets in {manifest}")
+    names = {name for name, _, _ in datasets}
+    if args.bucket is not None and args.bucket not in names:
+        parser.error(f"unknown bucket {args.bucket!r}. Available: {', '.join(sorted(names))}")
+    for name, corpus, labels in datasets:
+        if args.bucket is None or args.bucket == name:
+            print(f"\nBucket {name} | Corpus {corpus}", flush=True)
+            cmd_quality(corpus, labels)
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
-    if mode == "quality" and len(sys.argv) in (2, 4):
-        cmd_quality(*(sys.argv[2:] or [CORPUS, QUERIES]))
+    if mode == "quality":
+        quality_cli(sys.argv[2:])
     elif mode == "metrics":
         cmd_metrics(sys.argv[2], sys.argv[3])
     elif mode == "rgtime":

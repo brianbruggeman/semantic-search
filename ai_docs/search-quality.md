@@ -1,4 +1,17 @@
-# How often does ss find the code?
+# How often does ss find the answer-bearing passage?
+
+Choose the bucket by where the answer lives. “Who agreed to collect the paper?” belongs to **chat** when the evidence is a speaker's message. “Where does the Glass Annex keep its threshold wedge?” belongs to **Obsidian** when the evidence is a vault note. A question about how chat permissions work belongs to **code** when the evidence is an implementation.
+
+| Bucket and workload | Indexed passages | Questions | Passage first | In first 3 | In first 8 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chat · timestamped conversations | 11 | 6 | 6/6 | 6/6 | 6/6 |
+| Obsidian · Markdown vault | 11 | 6 | 4/6 | 6/6 | 6/6 |
+| Code · frozen ss source | 329 | 44 | 18/44 | 28/44 | 37/44 |
+| Code · ragd harness source, separate checkout | 1,304 | 6 | 0/6 | 2/6 | 2/6 |
+
+Chat and Obsidian use fictional starter datasets of ten files each. The conversations include commitments and superseded decisions. The notes include aliases, headings and wikilinks. Each corpus has only eleven passages, so a top-eight hit is an easy target. Use representative archives to estimate quality on a real chat history or vault. The ragd row is measured with the separate checkout described below.
+
+## Code benchmark
 
 On 44 labeled searches of a frozen Rust codebase, ss returned the answer-bearing passage first **18 times (41%)** and within the first eight results **37 times (84%)**. The right file appeared in those eight results for **all 44 searches**.
 
@@ -25,10 +38,12 @@ With `ss` and `ssd` on the path, run this from the semantic-search checkout.
 python3 ss/tests/data/rg_baseline.py quality
 ```
 
-The command creates a temporary index, runs each labeled query once, and lists the misses. A passage counts when one returned result contains the full labeled line range in the expected file. A file counts if any of the eight passages comes from it. Each query contributes once. A different passage can still be useful, and the score says nothing about whether a chat model used the evidence correctly.
+The command runs the three bundled sources. Each dataset gets a temporary index and its own counts and misses. Pass `--bucket chat`, `--bucket obsidian`, or `--bucket code` to select a source. A passage counts when one returned result contains the full labeled line range in the expected file. A file counts if any of the eight passages comes from it. Each query contributes once. A different passage can still be useful, and the score says nothing about whether a chat model used the evidence correctly.
 
 To evaluate another checkout, choose the questions and mark their answer-bearing source lines before running search. Pin the checkout revision so the labels keep their meaning. Each tab-separated row gives the query, relative file path, inclusive start-end lines, and category. For the ragd check, use the pinned source directory and `ss/tests/data/ragd_harness_queries.tsv`.
 
 ```sh
 python3 ss/tests/data/rg_baseline.py quality /path/to/corpus /path/to/queries.tsv
 ```
+
+To maintain local buckets, copy [the dataset manifest](../ss/tests/data/quality-buckets.tsv) and supply it with `--manifest /path/to/buckets.tsv`. Each row contains a bucket name, corpus directory and labels file, separated by tabs. Paths are relative to the manifest or absolute. Keep the labels outside the indexed corpus. Add a row to introduce a new source such as tickets, or repeat a bucket name for another workload. Each row gets its own report.
