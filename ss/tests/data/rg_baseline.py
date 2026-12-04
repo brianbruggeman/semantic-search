@@ -1,6 +1,7 @@
 """rg versus ss on the frozen corpus; definitions are in ai_docs/design.md ("rg baseline versus ss").
 
   rg_baseline.py metrics <chunks.tsv> <cpu256.1.run.json>      quality tables, wins and losses
+  rg_baseline.py quality [<corpus> <queries.tsv>]              run the installed ss on labeled questions at depth 8
   rg_baseline.py rgtime  <tree> [repeats]                      rg wall time per query (median) over a tree
   rg_baseline.py count   <tree>                                files and MB rg would search
   rg_baseline.py clihits <hits.json>                           ss CLI top-50 hybrid hits: chunk and exact file-level metrics
@@ -13,11 +14,14 @@
 import json
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from collections import defaultdict
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORPUS = os.path.join(HERE, "corpus")
@@ -30,9 +34,9 @@ STOPWORDS = frozenset(
 )
 
 
-def load_queries():
+def load_queries(path=QUERIES):
     rows = []
-    for line in open(QUERIES, encoding="utf-8").read().splitlines():
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
             continue
         cells = line.split("\t")
@@ -367,9 +371,70 @@ def cmd_clihits(hits_path):
     print("chunk ranks:", chunk_ranks)
 
 
+def cmd_quality(tree, labels):
+    root = Path(tree).resolve(strict=True)
+    queries = load_queries(labels)
+    if not queries or not root.is_dir():
+        sys.exit("Quality needs a corpus directory and at least one labeled query")
+    ss, ssd = shutil.which("ss"), shutil.which("ssd")
+    if not ss or not ssd:
+        sys.exit("Quality needs ss and ssd on PATH")
+    labels_by_query = {}
+    for q in queries:
+        file, span = q["gold"].rsplit(":", 1)
+        path = (root / file).resolve()
+        start, end = map(int, span.split("-"))
+        if not path.is_relative_to(root) or not path.is_file() or not (1 <= start <= end <= len(path.read_bytes().splitlines())):
+            sys.exit(f"Invalid labeled passage: {q['gold']}")
+        if q["text"] in labels_by_query:
+            sys.exit(f"Expected one labeled passage per query: {q['text']!r}")
+        labels_by_query[q["text"]] = (path, start, end)
+
+    results = []
+    with tempfile.TemporaryDirectory(prefix="ss-quality-") as home:
+        env = dict(os.environ, SS_HOME=home, SS_DAEMON_BIN=ssd)
+        try:
+            subprocess.run([ss, "index", str(root)], env=env, check=True)
+            for q in queries:
+                response = subprocess.run(
+                    [ss, "--path", str(root), "-n", "8", "--json", "--lines", "-q", q["text"]],
+                    env=env, capture_output=True, text=True,
+                )
+                if response.returncode:
+                    sys.exit(f"Search failed for {q['text']!r}: {response.stderr.strip()}")
+                expected, start, end = labels_by_query[q["text"]]
+                rank, found_file = INF, False
+                for position, line in enumerate(response.stdout.splitlines(), 1):
+                    hit = json.loads(line)
+                    if Path(hit["path"]) == expected:
+                        found_file = True
+                        if hit["start_line"] <= start and end <= hit["end_line"]:
+                            rank = position
+                            break
+                results.append((q, rank, found_file))
+        finally:
+            subprocess.run([ssd, "stop"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    print("Questions | Labeled passage first | Top 3 | Top 5 | Top 8 | Right file in 8 passages")
+    def report(label, rows):
+        n = len(rows)
+        counts = [sum(rank <= k for _, rank, _ in rows) for k in (1, 3, 5, 8)]
+        counts.append(sum(found for _, _, found in rows))
+        print(f"{label} ({n}) | " + " | ".join(f"{count}/{n} ({count/n:.0%})" for count in counts))
+
+    report("All", results)
+    for kind in sorted({q["kind"] for q in queries}):
+        report(kind, [row for row in results if row[0]["kind"] == kind])
+    for q, rank, _ in results:
+        if rank > 8:
+            print(f"Miss at 8: {q['text']} -> {q['gold']}")
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
-    if mode == "metrics":
+    if mode == "quality" and len(sys.argv) in (2, 4):
+        cmd_quality(*(sys.argv[2:] or [CORPUS, QUERIES]))
+    elif mode == "metrics":
         cmd_metrics(sys.argv[2], sys.argv[3])
     elif mode == "rgtime":
         cmd_rgtime(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 20)

@@ -1,0 +1,8 @@
+# Corpus: code.ragd.ai @ 1c2d6f8f8003b534c2a4362c11dc648eca2566a1, harness.ragd.ai/ragd_harness/src
+# One answer-bearing implementation range per question, selected before searching.
+If I walk away from a tool approval prompt, where is that action denied when the timer runs out?	backend/openai_http/chat_permissions.rs	212-215	desc
+Where does the chat record how long I waited for the first generated token?	backend/openai_http/local_metrics.rs	36-39	desc
+When I redirect an unfinished answer, where is my correction joined to my original message?	backend/openai_http/steering.rs	28-31	desc
+Where does the chat decide how much of each repository search hit to show the model?	workspace_search.rs	412-418	desc
+What prevents another local process without my token from controlling the open chat?	chat_listener.rs	283-286	desc
+How does a second interface subscribe to events from the same running chat?	chat_session.rs	115-120	desc
