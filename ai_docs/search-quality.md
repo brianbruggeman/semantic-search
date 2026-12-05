@@ -1,13 +1,15 @@
 # How often does ss find the answer-bearing passage?
 
+The primary measure is **passage hit@8**, the fraction of questions for which at least one of the first eight passages contains the labeled answer. Eight is the default number of hits ragd chat requests from its workspace search tool.
+
 Choose the bucket by where the answer lives. “Who agreed to collect the paper?” belongs to **chat** when the evidence is a speaker's message. “Where does the Glass Annex keep its threshold wedge?” belongs to **Obsidian** when the evidence is a vault note. A question about how chat permissions work belongs to **code** when the evidence is an implementation.
 
-| Bucket and workload | Indexed passages | Questions | Passage first | In first 3 | In first 8 |
+| Bucket and workload | Indexed passages | Questions | In first 8 | Passage first | In first 3 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Chat · timestamped conversations | 11 | 6 | 6/6 | 6/6 | 6/6 |
-| Obsidian · Markdown vault | 11 | 6 | 4/6 | 6/6 | 6/6 |
-| Code · frozen ss source | 329 | 44 | 18/44 | 28/44 | 37/44 |
-| Code · ragd harness source, separate checkout | 1,304 | 6 | 0/6 | 2/6 | 2/6 |
+| Obsidian · Markdown vault | 11 | 6 | 6/6 | 4/6 | 6/6 |
+| Code · frozen ss source | 329 | 44 | 37/44 | 18/44 | 28/44 |
+| Code · ragd harness source, separate checkout | 1,304 | 6 | 2/6 | 0/6 | 2/6 |
 
 Chat and Obsidian use fictional starter datasets of ten files each. The conversations include commitments and superseded decisions. The notes include aliases, headings and wikilinks. Each corpus has only eleven passages, so a top-eight hit is an easy target. Use representative archives to estimate quality on a real chat history or vault. The ragd row is measured with the separate checkout described below.
 

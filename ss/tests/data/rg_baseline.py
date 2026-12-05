@@ -417,10 +417,10 @@ def cmd_quality(tree, labels):
         finally:
             subprocess.run([ssd, "stop"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    print("Questions | Labeled passage first | Top 3 | Top 5 | Top 8 | Right file in 8 passages")
+    print("Questions | Labeled passage in top 8 | First | Top 3 | Top 5 | Right file in 8 passages")
     def report(label, rows):
         n = len(rows)
-        counts = [sum(rank <= k for _, rank, _ in rows) for k in (1, 3, 5, 8)]
+        counts = [sum(rank <= k for _, rank, _ in rows) for k in (8, 1, 3, 5)]
         counts.append(sum(found for _, _, found in rows))
         print(f"{label} ({n}) | " + " | ".join(f"{count}/{n} ({count/n:.0%})" for count in counts))
 
