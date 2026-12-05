@@ -1,0 +1,63 @@
+workload	question	expected_passage	ss_rank_in_34	memory_idf_rank_in_8	archive_window_rank_in_8	document_rank_in_34	fused_rank	fused_memory_idf_rank_in_8
+chat	Where did Ada finally move the Saturday seed sorting session after the caretaker called?	2026-04-07.txt:41-41	1	1	1	1	1	1
+chat	Who offered to buy the replacement paper for the temperature recorder, and from which shop?	2026-04-09.txt:3-3	1	1	1	1	1	1
+chat	What comparison convinced the ceramics team that the yellow flecks came from the shelf?	2026-04-10.txt:3-3	1	1	1	1	1	1
+chat	Where did Ivo say the outdoor seed exchange would still take place?	2026-04-11.txt:2-2	1	1	1	1	1	1
+chat	Who took responsibility for counting the glass slides before the courier visit?	2026-04-12.txt:3-3	1	1	1	1	1	1
+chat	Which night did the ranger actually confirm for the families' lantern walk?	2026-04-16.txt:3-3	1	1	1	1	1	1
+obsidian	Where does the First Light handover tell the porter to find powder for a stuck latch?	Gatehouse.md:42-42	2	2	2	-	11	-
+obsidian	Where is the removable access ramp kept at the Glass Annex?	Potting shed.md:8-8	1	1	1	1	1	1
+obsidian	Which container should hold the unused roll for recording kiln temperatures?	Kiln ledger.md:7-7	1	1	1	1	1	1
+obsidian	Following the ferry log's missed-crossing link, who can open a warm room for a stranded class?	School visits.md:8-8	2	2	2	2	2	2
+obsidian	How should a broken mount from the Lantern cabinet be stored?	Slide archive.md:7-7	1	1	1	1	1	1
+obsidian	Which key is used for the hatch and when must it go back?	Roof access.md:6-6	1	1	1	1	1	1
+ss	walk files respecting gitignore	ss/src/walk.rs:38-50	5	8	-	-	12	-
+ss	list_files	ss/src/walk.rs:38-50	2	3	2	1	2	3
+ss	single instance guard so only one daemon process runs	ss-ipc/src/lock.rs:11-24	10	-	-	-	17	-
+ss	InstanceLock acquire try_lock	ss-ipc/src/lock.rs:11-24	1	1	1	1	1	1
+ss	start the daemon detached with no stdio so it outlives the caller	ss-ipc/src/spawn.rs:12-27	1	1	1	1	1	1
+ss	leave the controlling terminal session so closing the terminal does not kill the daemon	ss-ipc/src/spawn.rs:29-35	2	1	2	1	2	1
+ss	stable hash so every version agrees on the named pipe name	ss-ipc/src/endpoint.rs:51-56	12	3	1	1	1	1
+ss	fnv1a	ss-ipc/src/endpoint.rs:51-56	1	1	1	1	1	1
+ss	split text into lowercase tokens at snake case and camel case boundaries	ss/src/embed.rs:291-311	4	2	1	-	12	-
+ss	length_ordered_groups	ss/src/embed.rs:362-367	1	2	1	-	4	4
+ss	embed texts shortest first in small batches to reduce padding	ss/src/embed.rs:369-390	3	1	3	-	9	-
+ss	find a local huggingface snapshot of the model before downloading	ss/src/embed.rs:392-406	1	1	2	1	1	1
+ss	scale an embedding vector to unit length	ss/src/embed.rs:266-273	10	-	-	-	16	-
+ss	load_fastembed	ss/src/embed.rs:319-339	5	4	3	3	2	3
+ss	reciprocal rank fusion of two ranked id lists	ss/src/query.rs:17-30	1	1	1	1	1	1
+ss	rrf_fuse	ss/src/query.rs:17-30	5	4	4	-	5	5
+ss	exact cosine similarity scan over stored vectors under a path prefix	ss/src/store.rs:201-223	1	1	1	1	1	1
+ss	bm25 full text match over chunk text and path	ss/src/store.rs:225-250	1	1	1	1	1	1
+ss	delete all indexed rows when the embedding model identity changes	ss/src/store.rs:66-81	1	2	2	-	13	-
+ss	split a source file into chunks falling back to fixed line windows	ss/src/chunk.rs:58-68	4	2	-	-	9	-
+ss	merge consecutive small syntax units into one chunk up to a line limit	ss/src/chunk.rs:163-186	1	2	-	-	11	6
+ss	attach doc comments and attributes to the item that follows them	ss/src/chunk.rs:138-161	6	5	8	-	14	-
+ss	an oversized syntax node is split into its children	ss/src/chunk.rs:126-136	2	2	8	-	9	-
+ss	skip a file whose mtime size and content hash are unchanged	ss/src/pipeline.rs:116-173	3	3	2	-	11	-
+ss	unseen_texts	ss/src/pipeline.rs:278-306	1	1	1	-	5	5
+ss	only embed chunks whose key is not already stored	ss/src/pipeline.rs:278-306	1	2	4	-	9	-
+ss	how long the client waits for a reply and why index requests are not bounded	ss/src/client.rs:39-108	4	1	2	3	3	2
+ss	reply_limit_ms	ss/src/client.rs:39-108	12	-	1	1	2	1
+ss	respawn the daemon while retrying to connect until the spawn timeout	ss/src/client.rs:39-108	1	2	1	1	1	1
+ss	find the nearest registered root that contains a path	ss/src/registry.rs:25-90	1	1	1	1	1	1
+ss	write the registry to disk with a temp file then rename	ss/src/registry.rs:25-90	12	-	1	1	3	1
+ss	reply busy when the admission queue is full	ss/src/daemon.rs:525-530	1	1	1	1	1	1
+ss	exit the daemon after it has been idle with no watches	ss/src/daemon.rs:590-602	1	2	4	-	12	-
+ss	read newline framed requests from one client connection and answer each	ss/src/daemon.rs:604-644	2	2	3	-	12	-
+ss	root_for_index	ss/src/daemon.rs:152-162	2	2	2	-	8	8
+ss	wait for a quiet period after file events then index the batch	ss/src/watch.rs:154-191	1	1	3	-	12	-
+ss	filter hidden and gitignored paths out of file change events	ss/src/watch.rs:21-49	10	-	-	-	17	-
+ss	wait_for_event Wake::Quiet	ss/src/watch.rs:199-212	2	2	1	1	1	1
+ss	decode json lines into frames as bytes arrive	ss-proto/src/frame.rs:35-56	7	8	-	-	17	-
+ss	print search hits as json or with a short preview	ss/src/bin/ss.rs:111-131	1	1	2	-	10	-
+ss	delete index rows for files that are no longer in the tree	ss/src/index.rs:123-147	23	-	-	-	42	-
+ss	count chunks seen embedded and skipped as telemetry counters	ss/src/telemetry.rs:40-49	5	1	-	1	2	1
+ss	install telemetry with console output and a rotating json log file	ss/src/telemetry.rs:15-38	2	1	1	1	1	1
+ss	map overflow strategy names to proxima fail modes	ss/src/settings.rs:79-86	3	5	-	-	15	-
+ragd	If I walk away from a tool approval prompt, where is that action denied when the timer runs out?	backend/openai_http/chat_permissions.rs:212-215	2	1	3	1	1	1
+ragd	Where does the chat record how long I waited for the first generated token?	backend/openai_http/local_metrics.rs:36-39	-	-	-	-	-	-
+ragd	When I redirect an unfinished answer, where is my correction joined to my original message?	backend/openai_http/steering.rs:28-31	-	-	-	13	23	-
+ragd	Where does the chat decide how much of each repository search hit to show the model?	workspace_search.rs:412-418	-	-	-	-	-	-
+ragd	What prevents another local process without my token from controlling the open chat?	chat_listener.rs:283-286	-	-	-	-	-	-
+ragd	How does a second interface subscribe to events from the same running chat?	chat_session.rs:115-120	3	3	-	-	11	-

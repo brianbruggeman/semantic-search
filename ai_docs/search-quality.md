@@ -32,6 +32,25 @@ With the same search configuration, **two of six** questions about ragd chat ret
 
 The six questions and their expected lines were recorded before retrieval. This small check searched 1,304 passages in the 60 files under `harness.ragd.ai/ragd_harness/src` at ragd commit `1c2d6f8f`. Both the scope and the questions differ from the 44-question benchmark.
 
+## Can ragd memory put more answers in the first eight passages?
+
+On the frozen ss codebase, ragd's memory reranker gained one passage and lost none at eight. The named-pipe hashing implementation moved from twelfth to third. First-place hits fell from 18 to 17. On the ragd harness, the first 34 ss candidates contained only two of the six labeled passages. Both already ranked in the first eight.
+
+| Top-eight passage hits | Chat (6) | Obsidian (6) | ss code (44) | ragd harness (6) |
+| --- | ---: | ---: | ---: | ---: |
+| ss | 6 | 6 | 37 | 2 |
+| ss candidates + memory reranker | 6 | 6 | 38 | 2 |
+| ss candidates + session archive window score | 6 | 6 | 34 | 1 |
+| ragd document index, best passage per file | 6 | 5 | 20 | 1 |
+| ss and document rankings fused | 6 | 5 | 24 | 1 |
+| Fused candidates + memory reranker | 6 | 5 | 25 | 1 |
+
+The replay used the four datasets above, full passage text, and Rust from ragd commit `1c2d6f8f`. No chat model judged relevance. The bundled chat and vault questions were already at the top-eight ceiling. [Per-question ranks](../ss/tests/data/ragd-memory-replay.tsv)
+
+- **Memory reranker.** Supply up to 34 results and their ss scores to `pool_local_idf_narrow`. It selects eight using 60% cosine similarity over query terms weighted by their rarity in this pool and 40% normalized incoming score. Ragd also uses this function to select older session turns. [Memory recall](https://github.com/slot-0/code.ragd.ai/blob/1c2d6f8f/daemon.ragd.ai/ragd_daemon_memory/src/recall.rs) and [session context](https://github.com/slot-0/code.ragd.ai/blob/1c2d6f8f/daemon.ragd.ai/ragd_daemon_memory/src/server/memory/chat_context.rs)
+- **Archive window.** Apply the session archive's lexical relevance score to the same candidates. It weights distinct matching terms inside a 240-byte window. Ties keep ss order because workspace passages have no session record IDs. [Session archive](https://github.com/slot-0/code.ragd.ai/blob/1c2d6f8f/harness.ragd.ai/ragd_harness/src/backend/openai_http/session_archive.rs)
+- **Document index.** Index every ss passage in ragd's SQLite lexical index, one document per file. Ask `search_documents_all_then_any` for up to 34 documents and use its best passage from each. For fusion, combine the document and ss lists by reciprocal rank with equal weight and a rank constant of 60, breaking ties by ss rank first. The final row reranks the first 34 fused candidates. Two runs against the same indexes reproduced the recorded ranks. The table uses freshly built indexes. In a separate check, rebuilding the identical 329 passages in place changed the standalone document score from 20/44 on the first build to 19/44 on the third. [Document search](https://github.com/slot-0/code.ragd.ai/blob/1c2d6f8f/core.ragd.ai/libs/ragd_store_sqlite/src/lexical.rs)
+
 ## Reproduce the scorecard
 
 With `ss` and `ssd` on the path, run this from the semantic-search checkout.
